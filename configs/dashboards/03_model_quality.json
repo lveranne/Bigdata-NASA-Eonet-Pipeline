@@ -1,22 +1,4 @@
 {
-  "uid": "eonet-ml-quality-v1",
-  "title": "03 - NASA EONET Model Quality & Champion/Challenger Evaluation",
-  "tags": [
-    "nasa-eonet",
-    "mlops",
-    "xgboost",
-    "gbt",
-    "champion-challenger",
-    "presentation"
-  ],
-  "timezone": "utc",
-  "editable": true,
-  "graphTooltip": 1,
-  "time": {
-    "from": "now-180d",
-    "to": "now"
-  },
-  "refresh": "30s",
   "annotations": {
     "list": [
       {
@@ -36,69 +18,88 @@
           "type": "grafana-postgresql-datasource",
           "uid": "ag5ljhsr3kzk0b"
         },
-        "enable": true,
+        "enable": false,
         "hide": false,
-        "iconColor": "#FF9830",
+        "iconColor": "#FF780A",
         "name": "Service Restart",
-        "rawQuery": "SELECT event_ts AS time, UPPER(event_type) || ' (' || component || ')' AS title, COALESCE(details::text, model_version) AS text FROM eonet_lifecycle_events WHERE event_type IN ('service_restart', 'service_start', 'service_stop') AND $__timeFilter(event_ts) ORDER BY event_ts;",
-        "showIn": 0
+        "rawQuery": "SELECT\n              event_ts AS time,\n              'Service Restart (' || COALESCE(component, 'pipeline') || ')' AS text,\n              'restart' AS tags\n            FROM eonet_lifecycle_events\n            WHERE event_type ILIKE '%restart%' OR event_type ILIKE '%startup%'\n            ORDER BY event_ts ASC;"
       },
       {
         "datasource": {
           "type": "grafana-postgresql-datasource",
           "uid": "ag5ljhsr3kzk0b"
         },
-        "enable": true,
-        "hide": false,
-        "iconColor": "#5794F2",
-        "name": "Model Retrain",
-        "rawQuery": "SELECT event_ts AS time, 'RETRAIN (' || component || ')' AS title, COALESCE(details::text, model_version) AS text FROM eonet_lifecycle_events WHERE event_type IN ('model_retrain_benchmark', 'model_retrain', 'retrain') AND $__timeFilter(event_ts) ORDER BY event_ts;",
-        "showIn": 0
-      },
-      {
-        "datasource": {
-          "type": "grafana-postgresql-datasource",
-          "uid": "ag5ljhsr3kzk0b"
-        },
-        "enable": true,
+        "enable": false,
         "hide": false,
         "iconColor": "#B877D9",
-        "name": "Deployment",
-        "rawQuery": "SELECT event_ts AS time, UPPER(event_type) || ': ' || model_version AS title, COALESCE(details::text, component) AS text FROM eonet_lifecycle_events WHERE event_type IN ('champion_deployed', 'champion_promoted', 'deployment') AND $__timeFilter(event_ts) ORDER BY event_ts;",
-        "showIn": 0
+        "name": "Model Train",
+        "rawQuery": "SELECT\n              event_ts AS time,\n              'Model Train: ' || COALESCE(model_version, details->>'model_version', 'batch_fit') AS text,\n              'train' AS tags\n            FROM eonet_lifecycle_events\n            WHERE event_type ILIKE '%train%' OR event_type ILIKE '%fit%' OR event_type ILIKE '%retrain%'\n            ORDER BY event_ts ASC;"
       },
       {
         "datasource": {
           "type": "grafana-postgresql-datasource",
           "uid": "ag5ljhsr3kzk0b"
         },
-        "enable": true,
+        "enable": false,
         "hide": false,
-        "iconColor": "#F2495C",
-        "name": "Train / Test Split",
-        "rawQuery": "SELECT event_ts AS time, 'TRAIN / TEST SPLIT (' || component || ')' AS title, COALESCE(details::text, model_version) AS text FROM eonet_lifecycle_events WHERE event_type IN ('train_test_cutoff', 'temporal_train_test_split') AND $__timeFilter(event_ts) ORDER BY event_ts;",
-        "showIn": 0
-      }
-    ]
-  },
-  "templating": {
-    "list": [
+        "iconColor": "#73BF69",
+        "name": "Deployment",
+        "target": {
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH val_rmse AS (\n  SELECT\n    model_version,\n    ROUND(SQRT(AVG(squared_error_hours))::numeric, 1) AS rmse_h,\n    ROUND((SQRT(AVG(squared_error_hours)) / 24.0)::numeric, 1) AS rmse_d\n  FROM eonet_prediction_history\n  WHERE actual_duration_hours IS NOT NULL\n  GROUP BY model_version\n),\nbenchmark_summary AS (\n  SELECT string_agg(\n    model_version || ': ' || rmse_h || 'h (' || rmse_d || 'd)',\n    ' | '\n    ORDER BY rmse_h ASC\n  ) AS summary\n  FROM val_rmse\n)\nSELECT\n  r.promoted_at_utc AS time,\n  'Deployed ' || UPPER(r.deployment_role) || ': ' || r.model_version\n    || ' \u2014 Validation RMSE Benchmark [' || COALESCE(b.summary, 'N/A') || ']' AS text,\n  'deployment' AS tags\nFROM eonet_model_registry r\nCROSS JOIN benchmark_summary b\nWHERE r.promoted_at_utc IS NOT NULL\nUNION ALL\nSELECT\n  e.event_ts AS time,\n  'Deployment: ' || COALESCE(e.model_version, e.event_type)\n    || ' \u2014 Validation RMSE Benchmark [' || COALESCE(b.summary, 'N/A') || ']' AS text,\n  'deployment' AS tags\nFROM eonet_lifecycle_events e\nCROSS JOIN benchmark_summary b\nWHERE e.event_type ILIKE '%deploy%' OR e.event_type ILIKE '%promot%'\nORDER BY 1 ASC;",
+          "refId": "Annotation",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      },
       {
-        "hide": 2,
-        "label": "PostgreSQL / TimescaleDB",
-        "name": "DS_POSTGRESQL",
-        "query": "grafana-postgresql-datasource",
-        "refresh": 1,
-        "type": "datasource"
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ag5ljhsr3kzk0b"
+        },
+        "enable": false,
+        "hide": false,
+        "iconColor": "#EAB839",
+        "name": "Train | Validation Split",
+        "rawQuery": "SELECT '2026-09-01 00:00:00+00'::timestamptz AS time, 'Train | Validation Split' AS text, 'validation' AS tags;"
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ag5ljhsr3kzk0b"
+        },
+        "enable": false,
+        "hide": false,
+        "iconColor": "#00B5D8",
+        "name": "Testing (Live Stream Cutover)",
+        "rawQuery": "SELECT\n              COALESCE(\n                (SELECT MIN(event_ts) FROM eonet_lifecycle_events WHERE event_type = 'train_test_cutoff'),\n                '2026-11-27T00:00:00Z'::timestamptz\n              ) AS time,\n              'Live Stream Testing Cutover (>= 2026-11-27)' AS text,\n              'testing' AS tags;"
       }
     ]
   },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": 718785850134528,
+  "liveNow": false,
   "panels": [
     {
-      "datasource": {
-        "type": "grafana",
-        "uid": "-- Grafana --"
-      },
       "gridPos": {
         "h": 3,
         "w": 24,
@@ -112,12 +113,100 @@
           "showLineNumbers": false,
           "showMiniMap": false
         },
-        "content": "<div style=\"background: transparent; border-bottom: 1px solid rgba(159, 179, 200, 0.22); padding: 8px 4px 12px 4px; display: flex; justify-content: space-between; align-items: center; font-family: 'Segoe UI', 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;\">\n  <div>\n    <div style=\"font-size: 24px; font-weight: 700; color: #f8fafc; letter-spacing: 0.2px; line-height: 1.25;\">Model Quality &amp; Champion/Challenger MLOps Evaluation</div>\n    <div style=\"font-size: 14px; color: #cbd5e1; margin-top: 5px; line-height: 1.4;\">Continuous Generalization Trajectory (<span style=\"color:#5794f2; font-weight:600;\">v1 Baseline</span> vs. <span style=\"color:#eab839; font-weight:600;\">v2 GBT Shadow</span> vs. <span style=\"color:#73bf69; font-weight:600;\">v3 SparkXGBoost Champion</span>) &amp; Live Shadow Scoring</div>\n  </div>\n  <div style=\"display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end;\">\n    <span style=\"border: 1px solid #73bf69; color: #73bf69; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">&#9679; CHAMPION: v3_xgboost</span>\n    <span style=\"border: 1px solid #eab839; color: #eab839; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">SHADOW: v2_gbt &amp; v1_baseline</span>\n    <span style=\"border: 1px solid #00b5d8; color: #00b5d8; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">REGIME CUTOFF: 2026-11-27</span>\n  </div>\n</div>",
+        "content": "<div style=\"background: transparent; border-bottom: 1px solid rgba(159, 179, 200, 0.22); padding: 8px 4px 12px 4px; display: flex; justify-content: space-between; align-items: center; font-family: 'Segoe UI', 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;\">\n  <div>\n    <div style=\"font-size: 25px; font-weight: 700; color: #f8fafc; letter-spacing: 0.2px; line-height: 1.25;\">Model Quality &amp; Champion/Challenger Evaluation</div>\n    <div style=\"font-size: 15px; color: #cbd5e1; margin-top: 5px; line-height: 1.4;\">Predicted Vs Actual Scoring on Live Stream Cohort (<span style=\"color:#f8fafc; font-weight:600;\">Ingested &ge; 2026-11-27</span>) &amp; 7-Day Rolling RMSE</div>\n  </div>\n  <div style=\"display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end;\">\n    <span style=\"border: 1px solid #73bf69; color: #73bf69; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">&#9679; CHAMPION: v3_xgboost</span>\n    <span style=\"border: 1px solid gray; color: gray; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">SHADOWS: v2_gbt &amp; v1_baseline</span>\n    <span style=\"border: 1px solid #00b5d8; color: #00b5d8; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">CLOSED EVENTS SCORING</span>\n  </div>\n</div>",
         "mode": "html"
       },
+      "pluginVersion": "13.3.2",
+      "targets": [],
       "title": "",
       "transparent": true,
       "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#00B5D8",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 3
+      },
+      "id": 11,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "13.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH stream_cohort AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    title,\n    category_id,\n    status,\n    event_time_utc,\n    closed_time_utc,\n    ingested_at_utc,\n    EXTRACT(EPOCH FROM (COALESCE(closed_time_utc, NOW()) - event_time_utc)) / 3600.0 AS observed_hours,\n    CASE WHEN status = 'closed' AND closed_time_utc IS NOT NULL\n         THEN EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0\n         ELSE NULL END AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE ingested_at_utc >= '2026-11-27T00:00:00Z'\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours,\n    pred_severity_tier\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\njoined_eval AS (\n  SELECT\n    s.event_id,\n    s.title,\n    s.category_id,\n    s.status,\n    s.event_time_utc,\n    s.closed_time_utc,\n    s.observed_hours,\n    s.actual_duration_hours,\n    MAX(p.pred_severity_tier) AS severity_tier,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred\n  FROM stream_cohort s\n  JOIN initial_preds p ON s.event_id = p.event_id\n  GROUP BY s.event_id, s.title, s.category_id, s.status, s.event_time_utc, s.closed_time_utc, s.observed_hours, s.actual_duration_hours\n)\nSELECT COUNT(*) FROM joined_eval;",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "Open Stream Events",
+      "type": "stat"
     },
     {
       "datasource": {
@@ -131,166 +220,26 @@
             "mode": "fixed"
           },
           "decimals": 1,
-          "unit": "h"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 5,
-        "x": 0,
-        "y": 3
-      },
-      "id": 11,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "ag5ljhsr3kzk0b"
-          },
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT ROUND(AVG(abs_error_hours)::numeric, 1) AS champ_mae FROM eonet_prediction_history WHERE model_version = 'v3_xgboost' AND actual_duration_hours IS NOT NULL AND data_split = 'test';",
-          "refId": "A"
-        }
-      ],
-      "title": "Champion Out-of-Time MAE (v3 XGBoost)",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "ag5ljhsr3kzk0b"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#00B5D8",
-            "mode": "fixed"
-          },
-          "decimals": 1,
-          "unit": "h"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 5,
-        "x": 5,
-        "y": 3
-      },
-      "id": 12,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "ag5ljhsr3kzk0b"
-          },
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT ROUND(SQRT(AVG(squared_error_hours))::numeric, 1) AS champ_rmse FROM eonet_prediction_history WHERE model_version = 'v3_xgboost' AND actual_duration_hours IS NOT NULL AND data_split = 'test';",
-          "refId": "A"
-        }
-      ],
-      "title": "Champion Out-of-Time RMSE (v3 XGBoost)",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "ag5ljhsr3kzk0b"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "decimals": 1,
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "orange",
-                "value": null
-              },
-              {
                 "color": "green",
                 "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
               }
             ]
           },
-          "unit": "percent"
+          "unit": "h"
         }
       },
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 10,
-        "y": 3
-      },
-      "id": 13,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "ag5ljhsr3kzk0b"
-          },
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT ROUND((\n                  (AVG(CASE WHEN model_version = 'v2_gbt' THEN abs_error_hours END) -\n                   AVG(CASE WHEN model_version = 'v3_xgboost' THEN abs_error_hours END))\n                  / NULLIF(AVG(CASE WHEN model_version = 'v2_gbt' THEN abs_error_hours END), 0) * 100.0\n                )::numeric, 1) AS mae_gain_pct\n                FROM eonet_prediction_history\n                WHERE actual_duration_hours IS NOT NULL AND data_split = 'test';",
-          "refId": "A"
-        }
-      ],
-      "title": "Out-of-Time MAE Gain vs. v2 GBT Shadow",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "ag5ljhsr3kzk0b"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#EAB839",
-            "mode": "fixed"
-          },
-          "decimals": 0,
-          "unit": "short"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 5,
-        "x": 15,
+        "w": 6,
+        "x": 4,
         "y": 3
       },
       "id": 14,
@@ -298,72 +247,51 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
-        }
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
       },
+      "pluginVersion": "13.3.2",
       "targets": [
         {
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "ag5ljhsr3kzk0b"
           },
+          "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COUNT(DISTINCT event_id) AS closed_eval_events FROM eonet_prediction_history WHERE actual_duration_hours IS NOT NULL;",
-          "refId": "A"
+          "rawSql": "WITH champ AS (\n  SELECT model_version\n  FROM eonet_model_registry\n  WHERE deployment_role = 'champion'\n  ORDER BY promoted_at_utc DESC NULLS LAST\n  LIMIT 1\n)\nSELECT\n  'Active Champion (' || c.model_version || ')' AS metric,\n  ROUND(SQRT(AVG(h.squared_error_hours))::numeric, 1) AS champion_rmse_h\nFROM champ c\nJOIN eonet_prediction_history h\n  ON h.model_version = c.model_version\nWHERE h.actual_duration_hours IS NOT NULL\nGROUP BY c.model_version;",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
         }
       ],
-      "title": "Closed Hazards Evaluated (Ground Truth)",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "ag5ljhsr3kzk0b"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#B877D9",
-            "mode": "fixed"
-          },
-          "decimals": 1,
-          "unit": "percent"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 20,
-        "y": 3
-      },
-      "id": 15,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "ag5ljhsr3kzk0b"
-          },
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT ROUND(MAX(speedup_vs_1_exec)::numeric, 2) * 100 - 100 AS parallel_gain_pct FROM eonet_scaling_benchmark;",
-          "refId": "A"
-        }
-      ],
-      "title": "2-Node YARN Fit Speedup Gain",
+      "title": "Champion Validation RMSE (Benchmark to Beat)",
       "type": "stat"
     },
     {
@@ -377,23 +305,60 @@
             "mode": "palette-classic"
           },
           "custom": {
-            "axisLabel": "7-Day Rolling MAE (Hours)",
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "7-Day Rolling RMSE (Hours)",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
             "drawStyle": "line",
             "fillOpacity": 12,
-            "lineInterpolation": "smooth",
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
             "lineWidth": 2.5,
             "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
             "showPoints": "auto",
-            "spanNulls": true
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           },
           "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
           "unit": "h"
         },
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "v1_baseline"
+              "id": "byRegexp",
+              "options": ".*v1_baseline.*"
             },
             "properties": [
               {
@@ -416,18 +381,22 @@
                   ],
                   "fill": "dash"
                 }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
               }
             ]
           },
           {
             "matcher": {
-              "id": "byName",
-              "options": "v2_gbt"
+              "id": "byRegexp",
+              "options": ".*v2_gbt.*"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "v2_gbt (Shadow MLlib GBT)"
+                "value": "v2_gbt (MLlib GBT Shadow)"
               },
               {
                 "id": "color",
@@ -435,13 +404,17 @@
                   "fixedColor": "#EAB839",
                   "mode": "fixed"
                 }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2.5
               }
             ]
           },
           {
             "matcher": {
-              "id": "byName",
-              "options": "v3_xgboost"
+              "id": "byRegexp",
+              "options": ".*v3_xgboost.*"
             },
             "properties": [
               {
@@ -464,41 +437,65 @@
         ]
       },
       "gridPos": {
-        "h": 9,
-        "w": 16,
-        "x": 0,
-        "y": 7
+        "h": 14,
+        "w": 14,
+        "x": 10,
+        "y": 3
       },
       "id": 3,
       "options": {
+        "annotations": {
+          "clustering": -1
+        },
         "legend": {
           "calcs": [
             "mean",
             "min",
-            "lastNotNull"
+            "max"
           ],
           "displayMode": "table",
+          "overflow": "wrap",
           "placement": "bottom",
           "showLegend": true
         },
         "tooltip": {
+          "hideZeros": false,
           "mode": "multi",
           "sort": "asc"
         }
       },
+      "pluginVersion": "13.3.2",
       "targets": [
         {
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "ag5ljhsr3kzk0b"
           },
+          "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "WITH daily_mae AS (\n                      SELECT\n                        time_bucket('1 day', scored_at_utc) AS day_ts,\n                        model_version,\n                        AVG(abs_error_hours) AS daily_mae_h\n                      FROM eonet_prediction_history\n                      WHERE actual_duration_hours IS NOT NULL\n                        AND $__timeFilter(scored_at_utc)\n                      GROUP BY 1, 2\n                    )\n                    SELECT\n                      day_ts AS time,\n                      model_version AS series,\n                      ROUND(\n                        AVG(daily_mae_h) OVER (\n                          PARTITION BY model_version\n                          ORDER BY day_ts\n                          ROWS BETWEEN 6 PRECEDING AND CURRENT ROW\n                        )::numeric,\n                        2\n                      ) AS rolling_mae_hours\n                    FROM daily_mae\n                    ORDER BY 1 ASC, 2 ASC;",
-          "refId": "A"
+          "rawSql": "WITH bucketed AS (\n  SELECT\n    time_bucket('7 days', scored_at_utc) AS bucket_ts,\n    model_version,\n    COUNT(*) AS n_events,\n    SUM(squared_error_hours) AS sum_sq_err\n  FROM eonet_prediction_history\n  WHERE actual_duration_hours IS NOT NULL\n    AND $__timeFilter(scored_at_utc)\n  GROUP BY 1, 2\n)\nSELECT\n  bucket_ts AS time,\n  model_version AS series,\n  ROUND(\n    SQRT(\n      SUM(sum_sq_err) OVER (\n        PARTITION BY model_version\n        ORDER BY bucket_ts\n        ROWS BETWEEN 3 PRECEDING AND CURRENT ROW\n      )\n      / NULLIF(\n        SUM(n_events) OVER (\n          PARTITION BY model_version\n          ORDER BY bucket_ts\n          ROWS BETWEEN 3 PRECEDING AND CURRENT ROW\n        ),\n        0\n      )\n    )::numeric,\n    1\n  ) AS rmse_hours\nFROM bucketed\nORDER BY 1 ASC, 2 ASC;",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
         }
       ],
-      "title": "Continuous 7-Day Rolling MAE Evolution Across Regime Cutoff (v2 GBT vs. v3 XGBoost Crossover)",
+      "title": "7-Day Rolling RMSE Trajectory",
       "type": "timeseries"
     },
     {
@@ -509,98 +506,51 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "fixedColor": "#EAB839",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
           },
           "unit": "short"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "v3_xgboost (CHAMPION)"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#73BF69",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "v2_gbt (SHADOW)"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#EAB839",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "v1_baseline (SHADOW)"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#5794F2",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Tie"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#8E8E8E",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 8,
-        "x": 16,
-        "y": 7
-      },
-      "id": 2,
-      "options": {
-        "displayLabels": [
-          "percent"
-        ],
-        "legend": {
-          "displayMode": "list",
-          "placement": "right",
-          "showLegend": true,
-          "values": [
-            "value",
-            "percent"
-          ]
-        },
-        "pieType": "donut",
-        "tooltip": {
-          "mode": "single"
         }
       },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 7
+      },
+      "id": 13,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "13.3.2",
       "targets": [
         {
           "datasource": {
@@ -609,12 +559,99 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH roles AS (SELECT model_version, UPPER(deployment_role) AS role FROM eonet_model_registry), latest_stream AS (SELECT DISTINCT ON (event_id) event_id, status, ingested_at_utc FROM eonet_events_stream ORDER BY event_id, ingested_at_utc DESC), latest_preds AS (SELECT DISTINCT ON (event_id, model_version) event_id, model_version, elapsed_hours, pred_duration_hours FROM eonet_predictions ORDER BY event_id, model_version, predicted_at_utc DESC), eval_cohort AS (  SELECT s.event_id,     CASE WHEN s.status = 'closed' THEN MAX(p.elapsed_hours)          ELSE GREATEST(MAX(p.elapsed_hours), PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY p.pred_duration_hours)) END AS target_h,     MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS p1,     MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS p2,     MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS p3   FROM latest_stream s JOIN latest_preds p ON s.event_id = p.event_id GROUP BY s.event_id, s.status), winners AS (  SELECT CASE     WHEN ABS(p3 - target_h) < ABS(p2 - target_h) AND ABS(p3 - target_h) < ABS(p1 - target_h) THEN 'v3_xgboost'     WHEN ABS(p2 - target_h) < ABS(p3 - target_h) AND ABS(p2 - target_h) < ABS(p1 - target_h) THEN 'v2_gbt'     WHEN ABS(p1 - target_h) < ABS(p2 - target_h) AND ABS(p1 - target_h) < ABS(p3 - target_h) THEN 'v1_baseline'     ELSE 'Tie' END AS model_key   FROM eval_cohort WHERE p1 IS NOT NULL AND p2 IS NOT NULL AND p3 IS NOT NULL) SELECT COALESCE(w.model_key || ' (' || r.role || ')', 'Tie') AS winner, COUNT(*) AS wins FROM winners w LEFT JOIN roles r ON w.model_key = r.model_version GROUP BY 1 ORDER BY 2 DESC;",
+          "rawSql": "WITH stream_cohort AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    title,\n    category_id,\n    status,\n    event_time_utc,\n    closed_time_utc,\n    ingested_at_utc,\n    EXTRACT(EPOCH FROM (COALESCE(closed_time_utc, NOW()) - event_time_utc)) / 3600.0 AS observed_hours,\n    CASE WHEN status = 'closed' AND closed_time_utc IS NOT NULL\n         THEN EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0\n         ELSE NULL END AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE ingested_at_utc >= '2026-11-27T00:00:00Z'\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours,\n    pred_severity_tier\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\njoined_eval AS (\n  SELECT\n    s.event_id,\n    s.title,\n    s.category_id,\n    s.status,\n    s.event_time_utc,\n    s.closed_time_utc,\n    s.observed_hours,\n    s.actual_duration_hours,\n    MAX(p.pred_severity_tier) AS severity_tier,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred\n  FROM stream_cohort s\n  JOIN initial_preds p ON s.event_id = p.event_id\n  GROUP BY s.event_id, s.title, s.category_id, s.status, s.event_time_utc, s.closed_time_utc, s.observed_hours, s.actual_duration_hours\n)\nSELECT COUNT(*) FROM joined_eval WHERE status = 'closed' AND actual_duration_hours IS NOT NULL;",
           "refId": "A"
         }
       ],
-      "title": "Live Stream Prediction Win Rate (Champion vs. Shadows)",
-      "type": "piechart"
+      "title": "Closed Stream Events",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "percent"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 4,
+        "y": 7
+      },
+      "id": 15,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "13.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH ranked_models AS (\n  SELECT\n    model_version,\n    deployment_role,\n    promoted_at_utc,\n    ROW_NUMBER() OVER (\n      ORDER BY\n        CASE WHEN deployment_role = 'champion' THEN 0 ELSE 1 END ASC,\n        promoted_at_utc DESC NULLS LAST,\n        model_version DESC\n    ) AS rn\n  FROM eonet_model_registry\n),\nchamp AS (\n  SELECT model_version FROM ranked_models WHERE rn = 1\n),\nprev_champ AS (\n  SELECT COALESCE(\n    (SELECT model_version FROM ranked_models WHERE rn = 2 AND model_version <> 'v1_baseline'),\n    'v1_baseline'\n  ) AS model_version\n),\nrmse_scores AS (\n  SELECT\n    SQRT(AVG(CASE WHEN model_version = (SELECT model_version FROM champ) THEN squared_error_hours END)) AS champ_rmse,\n    SQRT(AVG(CASE WHEN model_version = (SELECT model_version FROM prev_champ) THEN squared_error_hours END)) AS prev_rmse\n  FROM eonet_prediction_history\n  WHERE actual_duration_hours IS NOT NULL\n)\nSELECT\n  (SELECT model_version FROM champ) || ' vs. ' || (SELECT model_version FROM prev_champ) AS comparison,\n  ROUND(((prev_rmse - champ_rmse) / NULLIF(prev_rmse, 0) * 100.0)::numeric, 1) AS gain_pct\nFROM rmse_scores;",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "Champion RMSE Gain vs. Previous One",
+      "type": "stat"
     },
     {
       "datasource": {
@@ -627,18 +664,173 @@
             "mode": "palette-classic"
           },
           "custom": {
-            "axisLabel": "Mean Duration (Hours)",
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Execution Time (Seconds)",
+            "axisPlacement": "auto",
             "fillOpacity": 90,
-            "lineWidth": 0
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 0,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           },
           "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model Fit Time (s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00B5D8",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total Job Time incl. YARN Startup (s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#FF780A",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 10,
+        "x": 0,
+        "y": 11
+      },
+      "id": 6,
+      "options": {
+        "barRadius": 0.06,
+        "barWidth": 0.7,
+        "fullHighlight": false,
+        "groupWidth": 0.65,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "always",
+        "stacking": "none",
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        },
+        "xField": "configuration",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0
+      },
+      "pluginVersion": "13.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT num_executors || ' Executor(s)' AS configuration, fit_duration_sec AS \"Model Fit Time (s)\", total_duration_sec AS \"Total Job Time incl. YARN Startup (s)\" FROM eonet_scaling_benchmark ORDER BY num_executors;",
+          "refId": "A"
+        }
+      ],
+      "title": "Distributed ML Scaling Benchmark: 1 vs. 2 vs. 4 YARN Executors (Seconds)",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Mean Horizon (Hours)",
+            "axisPlacement": "auto",
+            "fillOpacity": 90,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 0,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
           "unit": "h"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Actual Duration (h)"
+              "options": "Observed / Actual Duration (h)"
             },
             "properties": [
               {
@@ -698,17 +890,19 @@
         ]
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 16
+        "h": 13,
+        "w": 14,
+        "x": 10,
+        "y": 17
       },
       "id": 4,
       "options": {
         "barRadius": 0.05,
         "barWidth": 0.85,
+        "fullHighlight": false,
         "groupWidth": 0.75,
         "legend": {
+          "calcs": [],
           "displayMode": "list",
           "placement": "bottom",
           "showLegend": true
@@ -717,10 +911,15 @@
         "showValue": "always",
         "stacking": "none",
         "tooltip": {
-          "mode": "multi"
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
         },
-        "xField": "category_id"
+        "xField": "category_id",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0
       },
+      "pluginVersion": "13.3.2",
       "targets": [
         {
           "datasource": {
@@ -729,11 +928,11 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n                      category_id,\n                      ROUND(AVG(actual_duration_hours)::numeric, 1) AS \"Actual Duration (h)\",\n                      ROUND(AVG(CASE WHEN model_version = 'v1_baseline' THEN pred_duration_hours END)::numeric, 1) AS \"v1 Predicted (h) - Baseline\",\n                      ROUND(AVG(CASE WHEN model_version = 'v2_gbt' THEN pred_duration_hours END)::numeric, 1) AS \"v2 Predicted (h) - GBT\",\n                      ROUND(AVG(CASE WHEN model_version = 'v3_xgboost' THEN pred_duration_hours END)::numeric, 1) AS \"v3 Predicted (h) - XGBoost\"\n                    FROM eonet_prediction_history\n                    WHERE status = 'closed' AND actual_duration_hours IS NOT NULL\n                    GROUP BY 1\n                    ORDER BY COUNT(*) DESC\n                    LIMIT 6;",
+          "rawSql": "WITH closed_truth AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    category_id,\n    EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0 AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE status = 'closed'\n    AND closed_time_utc IS NOT NULL\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\npivoted AS (\n  SELECT\n    t.event_id,\n    t.category_id,\n    t.actual_duration_hours,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred\n  FROM closed_truth t\n  JOIN initial_preds p ON t.event_id = p.event_id\n  GROUP BY t.event_id, t.category_id, t.actual_duration_hours\n)\nSELECT\n  category_id,\n  ROUND(AVG(actual_duration_hours)::numeric, 1) AS \"Actual Duration (h)\",\n  ROUND(AVG(v1_pred)::numeric, 1) AS \"v1 Predicted (h) - Baseline\",\n  ROUND(AVG(v2_pred)::numeric, 1) AS \"v2 Predicted (h) - GBT\",\n  ROUND(AVG(v3_pred)::numeric, 1) AS \"v3 Predicted (h) - XGBoost\"\nFROM pivoted\nWHERE actual_duration_hours IS NOT NULL\nGROUP BY 1\nORDER BY COUNT(*) DESC\nLIMIT 6;",
           "refId": "A"
         }
       ],
-      "title": "Predicted vs. Actual Hazard Duration by Category (All Closed Events)",
+      "title": "Predicted vs. Actual Duration by Category (Closed Stream Events)",
       "type": "barchart"
     },
     {
@@ -744,27 +943,29 @@
       "fieldConfig": {
         "defaults": {
           "color": {
+            "fixedColor": "#73BF69",
             "mode": "palette-classic"
           },
           "custom": {
-            "axisLabel": "Execution Time (Seconds)",
-            "fillOpacity": 90,
-            "lineWidth": 0
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
           },
-          "decimals": 1,
-          "unit": "s"
+          "unit": "short"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Model Fit Time (s)"
+              "options": "v3_xgboost (Champion)"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
-                  "fixedColor": "#00B5D8",
+                  "fixedColor": "#73BF69",
                   "mode": "fixed"
                 }
               }
@@ -773,13 +974,43 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Total Job Time incl. YARN Startup (s)"
+              "options": "v2_gbt (Shadow)"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
-                  "fixedColor": "#FF780A",
+                  "fixedColor": "#EAB839",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "v1_baseline (Shadow)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794F2",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tie"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#8E8E8E",
                   "mode": "fixed"
                 }
               }
@@ -788,43 +1019,70 @@
         ]
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 16
+        "h": 9,
+        "w": 10,
+        "x": 0,
+        "y": 21
       },
-      "id": 6,
+      "id": 2,
       "options": {
-        "barRadius": 0.06,
-        "barWidth": 0.7,
-        "groupWidth": 0.65,
+        "displayLabels": [
+          "percent"
+        ],
         "legend": {
           "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
         },
-        "orientation": "vertical",
-        "showValue": "always",
-        "stacking": "none",
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Wins$/",
+          "values": true
+        },
         "tooltip": {
-          "mode": "multi"
-        },
-        "xField": "configuration"
+          "mode": "single"
+        }
       },
+      "pluginVersion": "13.3.2",
       "targets": [
         {
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "ag5ljhsr3kzk0b"
           },
+          "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT num_executors || ' Executor(s)' AS configuration, fit_duration_sec AS \"Model Fit Time (s)\", total_duration_sec AS \"Total Job Time incl. YARN Startup (s)\" FROM eonet_scaling_benchmark ORDER BY num_executors;",
-          "refId": "A"
+          "rawSql": "WITH closed_truth AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0 AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE status = 'closed'\n    AND closed_time_utc IS NOT NULL\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\npivoted AS (\n  SELECT\n    t.event_id,\n    t.actual_duration_hours,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred\n  FROM closed_truth t\n  JOIN initial_preds p ON t.event_id = p.event_id\n  GROUP BY t.event_id, t.actual_duration_hours\n),\nwinners AS (\n  SELECT\n    CASE\n      WHEN ABS(v3_pred - actual_duration_hours) < ABS(v2_pred - actual_duration_hours)\n       AND ABS(v3_pred - actual_duration_hours) < ABS(v1_pred - actual_duration_hours) THEN 'v3_xgboost (Champion)'\n      WHEN ABS(v2_pred - actual_duration_hours) < ABS(v3_pred - actual_duration_hours)\n       AND ABS(v2_pred - actual_duration_hours) < ABS(v1_pred - actual_duration_hours) THEN 'v2_gbt (Shadow)'\n      WHEN ABS(v1_pred - actual_duration_hours) < ABS(v2_pred - actual_duration_hours)\n       AND ABS(v1_pred - actual_duration_hours) < ABS(v3_pred - actual_duration_hours) THEN 'v1_baseline (Shadow)'\n      ELSE 'Tie'\n    END AS model_name\n  FROM pivoted\n  WHERE v1_pred IS NOT NULL AND v2_pred IS NOT NULL AND v3_pred IS NOT NULL\n)\nSELECT\n  model_name AS \"Model\",\n  COUNT(*) AS \"Wins\"\nFROM winners\nGROUP BY 1\nORDER BY 2 DESC;",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
         }
       ],
-      "title": "Distributed ML Scaling Benchmark: 1 vs. 2 vs. 4 YARN Executors (Seconds)",
-      "type": "barchart"
+      "title": "Live Stream Prediction Win Rate (+1 Win on Actual Close)",
+      "type": "piechart"
     },
     {
       "datasource": {
@@ -839,14 +1097,30 @@
               "type": "auto"
             },
             "filterable": true,
+            "footer": {
+              "reducers": []
+            },
             "inspect": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
           }
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Status"
+              "options": "Lifecycle State"
             },
             "properties": [
               {
@@ -854,13 +1128,13 @@
                 "value": [
                   {
                     "options": {
-                      "closed": {
-                        "color": "blue",
-                        "text": "CLOSED"
-                      },
-                      "open": {
+                      "CLOSED (Evaluated)": {
                         "color": "green",
-                        "text": "OPEN"
+                        "text": "CLOSED (Evaluated)"
+                      },
+                      "OPEN (Forecast Active)": {
+                        "color": "blue",
+                        "text": "OPEN (Forecast Active)"
                       }
                     },
                     "type": "value"
@@ -874,86 +1148,24 @@
                 }
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Severity Tier"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "options": {
-                      "0": {
-                        "text": "0 - Low"
-                      },
-                      "1": {
-                        "text": "1 - Moderate"
-                      },
-                      "2": {
-                        "text": "2 - High"
-                      },
-                      "3": {
-                        "text": "3 - Critical"
-                      }
-                    },
-                    "type": "value"
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*Error \\(h\\)"
-            },
-            "properties": [
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "red",
-                      "value": null
-                    },
-                    {
-                      "color": "green",
-                      "value": -24
-                    },
-                    {
-                      "color": "red",
-                      "value": 24
-                    }
-                  ]
-                }
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              }
-            ]
           }
         ]
       },
       "gridPos": {
-        "h": 10,
+        "h": 8,
         "w": 24,
         "x": 0,
-        "y": 24
+        "y": 30
       },
       "id": 5,
       "options": {
         "cellHeight": "sm",
-        "enablePagination": true,
+        "enablePagination": false,
         "showHeader": true,
-        "sortBy": []
+        "sortBy": [],
+        "zebraStriping": false
       },
+      "pluginVersion": "13.3.2",
       "targets": [
         {
           "datasource": {
@@ -962,12 +1174,67 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH champ AS (\n  SELECT model_version FROM eonet_model_registry WHERE deployment_role = 'champion' LIMIT 1\n),\nlatest_stream AS (\n  SELECT DISTINCT ON (event_id)\n    event_id, title, category_id, status, event_time_utc, closed_time_utc, ingested_at_utc\n  FROM eonet_events_stream\n  ORDER BY event_id, ingested_at_utc DESC\n),\nlatest_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id, model_version, elapsed_hours, pred_duration_hours, pred_severity_tier\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc DESC\n),\npivoted AS (\n  SELECT\n    s.event_id, s.title, s.category_id, s.status, s.event_time_utc, s.closed_time_utc,\n    MAX(p.elapsed_hours) AS elapsed_hours,\n    MAX(p.pred_severity_tier) AS severity_tier,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred,\n    MAX(CASE WHEN p.model_version = (SELECT model_version FROM champ) THEN p.pred_duration_hours END) AS champ_pred\n  FROM latest_stream s\n  JOIN latest_preds p ON s.event_id = p.event_id\n  GROUP BY s.event_id, s.title, s.category_id, s.status, s.event_time_utc, s.closed_time_utc\n)\nSELECT\n  event_id AS \"Event ID\",\n  title AS \"Hazard Title\",\n  category_id AS \"Category\",\n  CASE\n    WHEN status = 'closed' THEN 'CLOSED (Evaluated)'\n    WHEN elapsed_hours > champ_pred THEN 'OPEN (Tail Extension +' || ROUND((elapsed_hours - champ_pred)::numeric, 0) || 'h)'\n    ELSE 'OPEN (Within Horizon)'\n  END AS \"Lifecycle State\",\n  severity_tier AS \"Severity Tier\",\n  event_time_utc AS \"Opened (UTC)\",\n  COALESCE(closed_time_utc::text, 'Active Stream') AS \"Actual Close (UTC)\",\n  CASE WHEN status = 'closed' THEN ROUND(elapsed_hours::numeric, 1) ELSE ROUND(elapsed_hours::numeric, 1) END AS \"Observed Dur (h)\",\n  ROUND(v1_pred::numeric, 1) AS \"v1 Pred (h)\",\n  ROUND(v2_pred::numeric, 1) AS \"v2 Pred (h)\",\n  ROUND(v3_pred::numeric, 1) AS \"v3 Pred (h)\",\n  CASE\n    WHEN status = 'closed' THEN ROUND(ABS(v3_pred - elapsed_hours)::numeric, 1)\n    ELSE NULL\n  END AS \"Champion Abs Err (h)\",\n  CASE\n    WHEN status = 'open' THEN (SELECT model_version || ' (CHAMPION)' FROM champ)\n    WHEN ABS(v3_pred - elapsed_hours) <= LEAST(ABS(v1_pred - elapsed_hours), ABS(v2_pred - elapsed_hours)) THEN 'v3_xgboost'\n    WHEN ABS(v2_pred - elapsed_hours) < ABS(v1_pred - elapsed_hours) THEN 'v2_gbt'\n    ELSE 'v1_baseline'\n  END AS \"Best / Active Model\",\n  CASE\n    WHEN status = 'closed' THEN closed_time_utc::text\n    WHEN (event_time_utc + (champ_pred * INTERVAL '1 hour')) > NOW()\n      THEN TO_CHAR(event_time_utc + (champ_pred * INTERVAL '1 hour'), 'YYYY-MM-DD HH24:MI') || ' UTC'\n    ELSE 'Active Tail (>' || ROUND(champ_pred::numeric, 0) || 'h horizon)'\n  END AS \"Forecast Close / Resolution\"\nFROM pivoted\nORDER BY\n  CASE WHEN status = 'closed' THEN 0 ELSE 1 END ASC,\n  event_time_utc DESC;",
+          "rawSql": "WITH stream_cohort AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    title,\n    category_id,\n    status,\n    event_time_utc,\n    closed_time_utc,\n    ingested_at_utc,\n    EXTRACT(EPOCH FROM (COALESCE(closed_time_utc, NOW()) - event_time_utc)) / 3600.0 AS observed_hours,\n    CASE WHEN status = 'closed' AND closed_time_utc IS NOT NULL\n         THEN EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0\n         ELSE NULL END AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE ingested_at_utc >= '2026-11-27T00:00:00Z'\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours,\n    pred_severity_tier\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\njoined_eval AS (\n  SELECT\n    s.event_id,\n    s.title,\n    s.category_id,\n    s.status,\n    s.event_time_utc,\n    s.closed_time_utc,\n    s.observed_hours,\n    s.actual_duration_hours,\n    MAX(p.pred_severity_tier) AS severity_tier,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred\n  FROM stream_cohort s\n  JOIN initial_preds p ON s.event_id = p.event_id\n  GROUP BY s.event_id, s.title, s.category_id, s.status, s.event_time_utc, s.closed_time_utc, s.observed_hours, s.actual_duration_hours\n)\n\nSELECT\n  event_id AS \"Event ID\",\n  title AS \"Hazard Title\",\n  category_id AS \"Category\",\n  CASE\n    WHEN status = 'closed' THEN 'CLOSED (Evaluated)'\n    ELSE 'OPEN (Forecast Active)'\n  END AS \"Lifecycle State\",\n  severity_tier AS \"Severity Tier\",\n  event_time_utc AS \"Opened (UTC)\",\n  COALESCE(closed_time_utc::text, 'Awaiting Closure') AS \"Actual Close (UTC)\",\n  CASE WHEN status = 'closed' THEN ROUND(actual_duration_hours::numeric, 1) ELSE NULL END AS \"Actual Dur (h)\",\n  ROUND(v1_pred::numeric, 1) AS \"v1 Pred (h)\",\n  CASE WHEN status = 'closed' THEN ROUND(ABS(v1_pred - actual_duration_hours)::numeric, 1) ELSE NULL END AS \"v1 Err (h)\",\n  ROUND(v2_pred::numeric, 1) AS \"v2 Pred (h)\",\n  CASE WHEN status = 'closed' THEN ROUND(ABS(v2_pred - actual_duration_hours)::numeric, 1) ELSE NULL END AS \"v2 Err (h)\",\n  ROUND(v3_pred::numeric, 1) AS \"v3 Pred (h)\",\n  CASE WHEN status = 'closed' THEN ROUND(ABS(v3_pred - actual_duration_hours)::numeric, 1) ELSE NULL END AS \"v3 Err (h)\",\n  CASE\n    WHEN status = 'open' THEN 'Scoring Live (Pending Close)'\n    WHEN ABS(v3_pred - actual_duration_hours) < ABS(v2_pred - actual_duration_hours)\n     AND ABS(v3_pred - actual_duration_hours) < ABS(v1_pred - actual_duration_hours) THEN 'v3_xgboost (+1 Win)'\n    WHEN ABS(v2_pred - actual_duration_hours) < ABS(v3_pred - actual_duration_hours)\n     AND ABS(v2_pred - actual_duration_hours) < ABS(v1_pred - actual_duration_hours) THEN 'v2_gbt (+1 Win)'\n    WHEN ABS(v1_pred - actual_duration_hours) < ABS(v2_pred - actual_duration_hours)\n     AND ABS(v1_pred - actual_duration_hours) < ABS(v3_pred - actual_duration_hours) THEN 'v1_baseline (+1 Win)'\n    ELSE 'Tie'\n  END AS \"Winner (+1 Pt)\",\n  CASE\n    WHEN status = 'closed' THEN TO_CHAR(closed_time_utc, 'YYYY-MM-DD HH24:MI') || ' UTC (Actual)'\n    ELSE TO_CHAR(event_time_utc + (COALESCE(v3_pred, v2_pred, v1_pred) * INTERVAL '1 hour'), 'YYYY-MM-DD HH24:MI') || ' UTC'\n  END AS \"Predicted / Actual Close\"\nFROM joined_eval\nWHERE status = 'closed'\n   OR (event_time_utc + (COALESCE(v3_pred, v2_pred, v1_pred) * INTERVAL '1 hour')) >= NOW()\nORDER BY\n  CASE WHEN status = 'closed' THEN 0 ELSE 1 END ASC,\n  event_time_utc DESC;",
           "refId": "A"
         }
       ],
-      "title": "Stream Events Lifecycle Forecast: Active Champion Close vs. Shadow Benchmark Errors",
+      "title": "Stream Events Lifecycle Forecast: Active Horizon Open Events & Closed Ground-Truth Winners",
       "type": "table"
     }
-  ]
+  ],
+  "preload": false,
+  "refresh": "30s",
+  "schemaVersion": 42,
+  "tags": [
+    "nasa-eonet",
+    "mlops",
+    "xgboost",
+    "gbt",
+    "champion-challenger",
+    "stream-eval"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allowCustomValue": true,
+        "current": {
+          "text": "grafana-postgresql-datasource",
+          "value": "ag5ljhsr3kzk0b"
+        },
+        "hide": 2,
+        "includeAll": false,
+        "label": "PostgreSQL / TimescaleDB",
+        "multi": false,
+        "name": "DS_POSTGRESQL",
+        "options": [],
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "type": "datasource"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-365d",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ]
+  },
+  "timezone": "utc",
+  "title": "03 - NASA EONET Model Quality & Champion/Challenger Evaluation",
+  "uid": "eonet-ml-quality-v1",
+  "version": 26
 }
