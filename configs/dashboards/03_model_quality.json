@@ -1093,34 +1093,54 @@
         "defaults": {
           "custom": {
             "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            },
-            "filterable": true,
-            "footer": {
-              "reducers": []
-            },
-            "inspect": false
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": 0
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
+            "filterable": true
           }
         },
         "overrides": [
           {
             "matcher": {
+              "id": "byRegexp",
+              "options": ".*Error \\(hr\\).*"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#73BF69",
+                      "value": null
+                    },
+                    {
+                      "color": "#F2495C",
+                      "value": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
               "id": "byName",
-              "options": "Lifecycle State"
+              "options": "Best / Active Model"
             },
             "properties": [
               {
@@ -1128,13 +1148,36 @@
                 "value": [
                   {
                     "options": {
-                      "CLOSED (Evaluated)": {
-                        "color": "green",
-                        "text": "CLOSED (Evaluated)"
-                      },
-                      "OPEN (Forecast Active)": {
-                        "color": "blue",
-                        "text": "OPEN (Forecast Active)"
+                      "XGB v3 (Best)": {
+                        "color": "#B877D9",
+                        "text": "XGB v3 (Best)"
+                      }
+                    },
+                    "type": "value"
+                  },
+                  {
+                    "options": {
+                      "GBT v2 (Best)": {
+                        "color": "#73BF69",
+                        "text": "GBT v2 (Best)"
+                      }
+                    },
+                    "type": "value"
+                  },
+                  {
+                    "options": {
+                      "Baseline v1 (Best)": {
+                        "color": "#5794F2",
+                        "text": "Baseline v1 (Best)"
+                      }
+                    },
+                    "type": "value"
+                  },
+                  {
+                    "options": {
+                      "v3_xgboost (Champion)": {
+                        "color": "#73BF69",
+                        "text": "v3_xgboost (Champion)"
                       }
                     },
                     "type": "value"
@@ -1144,7 +1187,44 @@
               {
                 "id": "custom.cellOptions",
                 "value": {
-                  "type": "color-background"
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "CLOSED": {
+                        "color": "#73BF69",
+                        "text": "CLOSED"
+                      }
+                    },
+                    "type": "value"
+                  },
+                  {
+                    "options": {
+                      "OPEN": {
+                        "color": "#5794F2",
+                        "text": "OPEN"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
                 }
               }
             ]
@@ -1174,11 +1254,11 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH stream_cohort AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    title,\n    category_id,\n    status,\n    event_time_utc,\n    closed_time_utc,\n    ingested_at_utc,\n    EXTRACT(EPOCH FROM (COALESCE(closed_time_utc, NOW()) - event_time_utc)) / 3600.0 AS observed_hours,\n    CASE WHEN status = 'closed' AND closed_time_utc IS NOT NULL\n         THEN EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0\n         ELSE NULL END AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE ingested_at_utc >= '2026-11-27T00:00:00Z'\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours,\n    pred_severity_tier\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\njoined_eval AS (\n  SELECT\n    s.event_id,\n    s.title,\n    s.category_id,\n    s.status,\n    s.event_time_utc,\n    s.closed_time_utc,\n    s.observed_hours,\n    s.actual_duration_hours,\n    MAX(p.pred_severity_tier) AS severity_tier,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred\n  FROM stream_cohort s\n  JOIN initial_preds p ON s.event_id = p.event_id\n  GROUP BY s.event_id, s.title, s.category_id, s.status, s.event_time_utc, s.closed_time_utc, s.observed_hours, s.actual_duration_hours\n)\n\nSELECT\n  event_id AS \"Event ID\",\n  title AS \"Hazard Title\",\n  category_id AS \"Category\",\n  CASE\n    WHEN status = 'closed' THEN 'CLOSED (Evaluated)'\n    ELSE 'OPEN (Forecast Active)'\n  END AS \"Lifecycle State\",\n  severity_tier AS \"Severity Tier\",\n  event_time_utc AS \"Opened (UTC)\",\n  COALESCE(closed_time_utc::text, 'Awaiting Closure') AS \"Actual Close (UTC)\",\n  CASE WHEN status = 'closed' THEN ROUND(actual_duration_hours::numeric, 1) ELSE NULL END AS \"Actual Dur (h)\",\n  ROUND(v1_pred::numeric, 1) AS \"v1 Pred (h)\",\n  CASE WHEN status = 'closed' THEN ROUND(ABS(v1_pred - actual_duration_hours)::numeric, 1) ELSE NULL END AS \"v1 Err (h)\",\n  ROUND(v2_pred::numeric, 1) AS \"v2 Pred (h)\",\n  CASE WHEN status = 'closed' THEN ROUND(ABS(v2_pred - actual_duration_hours)::numeric, 1) ELSE NULL END AS \"v2 Err (h)\",\n  ROUND(v3_pred::numeric, 1) AS \"v3 Pred (h)\",\n  CASE WHEN status = 'closed' THEN ROUND(ABS(v3_pred - actual_duration_hours)::numeric, 1) ELSE NULL END AS \"v3 Err (h)\",\n  CASE\n    WHEN status = 'open' THEN 'Scoring Live (Pending Close)'\n    WHEN ABS(v3_pred - actual_duration_hours) < ABS(v2_pred - actual_duration_hours)\n     AND ABS(v3_pred - actual_duration_hours) < ABS(v1_pred - actual_duration_hours) THEN 'v3_xgboost (+1 Win)'\n    WHEN ABS(v2_pred - actual_duration_hours) < ABS(v3_pred - actual_duration_hours)\n     AND ABS(v2_pred - actual_duration_hours) < ABS(v1_pred - actual_duration_hours) THEN 'v2_gbt (+1 Win)'\n    WHEN ABS(v1_pred - actual_duration_hours) < ABS(v2_pred - actual_duration_hours)\n     AND ABS(v1_pred - actual_duration_hours) < ABS(v3_pred - actual_duration_hours) THEN 'v1_baseline (+1 Win)'\n    ELSE 'Tie'\n  END AS \"Winner (+1 Pt)\",\n  CASE\n    WHEN status = 'closed' THEN TO_CHAR(closed_time_utc, 'YYYY-MM-DD HH24:MI') || ' UTC (Actual)'\n    ELSE TO_CHAR(event_time_utc + (COALESCE(v3_pred, v2_pred, v1_pred) * INTERVAL '1 hour'), 'YYYY-MM-DD HH24:MI') || ' UTC'\n  END AS \"Predicted / Actual Close\"\nFROM joined_eval\nWHERE status = 'closed'\n   OR (event_time_utc + (COALESCE(v3_pred, v2_pred, v1_pred) * INTERVAL '1 hour')) >= NOW()\nORDER BY\n  CASE WHEN status = 'closed' THEN 0 ELSE 1 END ASC,\n  event_time_utc DESC;",
+          "rawSql": "WITH champ AS (\n  SELECT model_version\n  FROM eonet_model_registry\n  WHERE deployment_role = 'champion'\n  ORDER BY promoted_at_utc DESC NULLS LAST\n  LIMIT 1\n),\nstream_events AS (\n  SELECT DISTINCT ON (event_id)\n    event_id,\n    title,\n    category_id,\n    status,\n    event_time_utc,\n    closed_time_utc,\n    CASE\n      WHEN status = 'closed' AND closed_time_utc IS NOT NULL\n        THEN EXTRACT(EPOCH FROM (closed_time_utc - event_time_utc)) / 3600.0\n      ELSE NULL\n    END AS actual_duration_hours\n  FROM eonet_events_stream\n  WHERE status = 'closed'\n     OR (status = 'open' AND event_time_utc >= '2026-11-19T00:00:00Z')\n  ORDER BY event_id, ingested_at_utc DESC\n),\ninitial_preds AS (\n  SELECT DISTINCT ON (event_id, model_version)\n    event_id,\n    model_version,\n    pred_duration_hours,\n    pred_severity_tier\n  FROM eonet_predictions\n  ORDER BY event_id, model_version, predicted_at_utc ASC\n),\npivoted AS (\n  SELECT\n    s.event_id,\n    s.title,\n    s.category_id,\n    s.status,\n    s.event_time_utc,\n    s.closed_time_utc,\n    s.actual_duration_hours,\n    MAX(p.pred_severity_tier) AS severity_tier,\n    MAX(CASE WHEN p.model_version = 'v1_baseline' THEN p.pred_duration_hours END) AS v1_pred,\n    MAX(CASE WHEN p.model_version = 'v2_gbt' THEN p.pred_duration_hours END) AS v2_pred,\n    MAX(CASE WHEN p.model_version = 'v3_xgboost' THEN p.pred_duration_hours END) AS v3_pred,\n    MAX(CASE WHEN p.model_version = (SELECT model_version FROM champ) THEN p.pred_duration_hours END) AS champ_pred\n  FROM stream_events s\n  JOIN initial_preds p ON s.event_id = p.event_id\n  GROUP BY\n    s.event_id, s.title, s.category_id, s.status,\n    s.event_time_utc, s.closed_time_utc, s.actual_duration_hours\n)\nSELECT\n  event_id AS \"Event ID\",\n  title AS \"Hazard Title\",\n  category_id AS \"Category\",\n  CASE WHEN status = 'closed' THEN 'CLOSED' ELSE 'OPEN' END AS \"Status\",\n  TO_CHAR(event_time_utc, 'YYYY-MM-DD HH24:MI') AS \"Opened (UTC)\",\n  COALESCE(TO_CHAR(closed_time_utc, 'YYYY-MM-DD HH24:MI'), 'Pending (Open)') AS \"Actual Close (UTC)\",\n  CASE WHEN status = 'closed' THEN ROUND(actual_duration_hours::numeric, 1) ELSE NULL END AS \"Actual Dur (hr)\",\n  ROUND(v1_pred::numeric, 1) AS \"v1 | Pred (hr)\",\n  CASE WHEN status = 'closed' THEN ROUND((actual_duration_hours - v1_pred)::numeric, 2) ELSE NULL END AS \"v1 | Error (hr)\",\n  ROUND(v2_pred::numeric, 1) AS \"v2 | Pred (hr)\",\n  CASE WHEN status = 'closed' THEN ROUND((actual_duration_hours - v2_pred)::numeric, 2) ELSE NULL END AS \"v2 | Error (hr)\",\n  ROUND(v3_pred::numeric, 1) AS \"v3 | Pred (hr)\",\n  CASE WHEN status = 'closed' THEN ROUND((actual_duration_hours - v3_pred)::numeric, 2) ELSE NULL END AS \"v3 | Error (hr)\",\n  CASE\n    WHEN status = 'open' THEN (SELECT model_version || ' (Champion)' FROM champ)\n    WHEN ABS(actual_duration_hours - v3_pred) < ABS(actual_duration_hours - v2_pred)\n     AND ABS(actual_duration_hours - v3_pred) < ABS(actual_duration_hours - v1_pred) THEN 'XGB v3 (Best)'\n    WHEN ABS(actual_duration_hours - v2_pred) < ABS(actual_duration_hours - v3_pred)\n     AND ABS(actual_duration_hours - v2_pred) < ABS(actual_duration_hours - v1_pred) THEN 'GBT v2 (Best)'\n    WHEN ABS(actual_duration_hours - v1_pred) < ABS(actual_duration_hours - v2_pred)\n     AND ABS(actual_duration_hours - v1_pred) < ABS(actual_duration_hours - v3_pred) THEN 'Baseline v1 (Best)'\n    ELSE 'Tie'\n  END AS \"Best / Active Model\",\n  TO_CHAR(\n    event_time_utc + (\n      CASE\n        WHEN status = 'open' THEN COALESCE(champ_pred, v3_pred, v2_pred, v1_pred)\n        WHEN ABS(actual_duration_hours - v3_pred) <= LEAST(ABS(actual_duration_hours - v1_pred), ABS(actual_duration_hours - v2_pred)) THEN v3_pred\n        WHEN ABS(actual_duration_hours - v2_pred) < ABS(actual_duration_hours - v1_pred) THEN v2_pred\n        ELSE v1_pred\n      END * INTERVAL '1 hour'\n    ),\n    'YYYY-MM-DD HH24:MI'\n  ) AS \"Best / Active Predicted Close (UTC)\"\nFROM pivoted\nORDER BY\n  CASE WHEN status = 'closed' THEN 0 ELSE 1 END ASC,\n  event_time_utc DESC;",
           "refId": "A"
         }
       ],
-      "title": "Stream Events Lifecycle Forecast: Active Horizon Open Events & Closed Ground-Truth Winners",
+      "title": "Event Lifecycle Forecast: Open Date (>= 2026-11-19), Predicted Close vs. Actual Close",
       "type": "table"
     }
   ],
@@ -1236,5 +1316,5 @@
   "timezone": "utc",
   "title": "03 - NASA EONET Model Quality & Champion/Challenger Evaluation",
   "uid": "eonet-ml-quality-v1",
-  "version": 26
+  "version": 27
 }
