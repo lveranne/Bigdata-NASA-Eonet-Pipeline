@@ -6,7 +6,7 @@
 [![TimescaleDB](https://img.shields.io/badge/TimescaleDB-PostgreSQL%2016-FDB515?logo=postgresql&logoColor=black)](https://www.timescale.com/)
 [![Grafana](https://img.shields.io/badge/Grafana-OSS%20Dashboards-F46800?logo=grafana&logoColor=white)](https://grafana.com/)
 
-End-to-end **Lambda/Kappa Big Data Lakehouse and MLOps platform** that ingests live global natural hazard events from **NASA EONET v3**, enriches them with meteorological reanalysis variables from **NASA POWER**, persists multi-zone Parquet datasets in **HDFS**, trains distributed survival-duration and severity models on **Spark on YARN** (**Spark MLlib GBT** vs. **SparkXGBoost**), and serves real-time predictions into **TimescaleDB** and **Grafana OSS**.
+End-to-end ***Big Data Lakehouse Architecture** that ingests live global natural hazard events from **NASA EONET v3**, enriches them with meteorological analysis variables from **NASA POWER**, persists multi-zone Parquet datasets in **HDFS**, trains distributed survival-duration and severity models on **Spark on YARN** (**Spark MLlib GBT** vs. **SparkXGBoost**), and serves real-time predictions into **TimescaleDB** and **Grafana OSS**.
 
 ---
 
