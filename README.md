@@ -12,7 +12,7 @@ End-to-end **Big Data Lakehouse Architecture** that ingests live global natural 
 
 ## 1. Architecture & Two-Speed Data Flow
 
-![NASA EONET & NASA POWER Lakehouse Architecture](docs/architecture.png)
+![NASA EONET & NASA POWER Lakehouse Architecture](docs/Eonet_Architecture.png)
 
 ```text
 [NASA EONET v3 API] + [NASA POWER API]
