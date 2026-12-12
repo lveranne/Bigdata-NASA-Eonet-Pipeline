@@ -218,7 +218,7 @@ sleep 45
 # 3. Verify producer kept publishing messages to Kafka while consumer was stopped
 /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server master:9092   --describe --group spark-eonet-stream-group
 
-# 4. Restart eonet-stream.service — Spark recovers from hdfs:///checkpoints/scoring_eonet
+# 4. Restart eonet-stream.service — Spark recovers from hdfs:///checkpoints/scoring
 sudo systemctl start eonet-stream.service
 sleep 30
 
@@ -226,7 +226,7 @@ sleep 30
 PGPASSWORD=eonet_pass psql -h worker -U eonet_user -d eonet_db -c "
 SELECT
   COUNT(*) AS after_recovery,
-  COUNT(*) - COUNT(DISTINCT (event_id, event_time_utc)) AS duplicate_keys
+  COUNT(*) - COUNT(DISTINCT event_id) AS duplicate_keys
 FROM eonet_events_stream;"
 ```
 
