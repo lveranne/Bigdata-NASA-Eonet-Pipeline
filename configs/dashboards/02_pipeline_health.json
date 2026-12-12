@@ -1,0 +1,897 @@
+{
+  "uid": "eonet-pipeline-v1",
+  "title": "02 - NASA EONET Streaming & Batch Pipeline Health",
+  "tags": [
+    "nasa-eonet",
+    "streaming",
+    "kafka",
+    "spark",
+    "deduplication",
+    "presentation"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "15s",
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ag5ljhsr3kzk0b"
+        },
+        "enable": false,
+        "hide": false,
+        "iconColor": "#FF9830",
+        "name": "Service Restart",
+        "rawQuery": "SELECT event_ts AS time, UPPER(event_type) || ' (' || component || ')' AS title, COALESCE(details::text, model_version) AS text FROM eonet_lifecycle_events WHERE event_type IN ('service_restart', 'service_start', 'service_stop') AND $__timeFilter(event_ts) ORDER BY event_ts;",
+        "showIn": 0
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ag5ljhsr3kzk0b"
+        },
+        "enable": false,
+        "hide": false,
+        "iconColor": "#5794F2",
+        "name": "Model Retrain",
+        "rawQuery": "SELECT event_ts AS time, 'RETRAIN (' || component || ')' AS title, COALESCE(details::text, model_version) AS text FROM eonet_lifecycle_events WHERE event_type IN ('model_retrain_benchmark', 'model_retrain', 'retrain') AND $__timeFilter(event_ts) ORDER BY event_ts;",
+        "showIn": 0
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ag5ljhsr3kzk0b"
+        },
+        "enable": false,
+        "hide": false,
+        "iconColor": "#B877D9",
+        "name": "Deployment",
+        "rawQuery": "SELECT event_ts AS time, UPPER(event_type) || ': ' || model_version AS title, COALESCE(details::text, component) AS text FROM eonet_lifecycle_events WHERE event_type IN ('champion_deployed', 'champion_promoted', 'deployment') AND $__timeFilter(event_ts) ORDER BY event_ts;",
+        "showIn": 0
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ag5ljhsr3kzk0b"
+        },
+        "enable": false,
+        "hide": false,
+        "iconColor": "#F2495C",
+        "name": "Train / Test Split",
+        "rawQuery": "SELECT event_ts AS time, 'TRAIN / TEST SPLIT (' || component || ')' AS title, COALESCE(details::text, model_version) AS text FROM eonet_lifecycle_events WHERE event_type IN ('train_test_cutoff', 'temporal_train_test_split') AND $__timeFilter(event_ts) ORDER BY event_ts;",
+        "showIn": 0
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "hide": 2,
+        "label": "PostgreSQL / TimescaleDB",
+        "name": "DS_POSTGRESQL",
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1,
+        "type": "datasource"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana",
+        "uid": "-- Grafana --"
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 10,
+      "options": {
+        "code": {
+          "language": "html",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "<div style=\"background: transparent; border-bottom: 1px solid rgba(159, 179, 200, 0.22); padding: 8px 4px 12px 4px; display: flex; justify-content: space-between; align-items: center; font-family: 'Segoe UI', 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;\">\n  <div>\n    <div style=\"font-size: 22px; font-weight: 700; color: #f8fafc; letter-spacing: 0.2px; line-height: 1.25;\">NASA EONET Lakehouse &mdash; Streaming &amp; Batch Pipeline Health</div>\n    <div style=\"font-size: 13.5px; color: #cbd5e1; margin-top: 5px; line-height: 1.4;\">End-to-End Telemetry: <span style=\"color:#5794f2; font-weight:600;\">Kafka KRaft (nasa-eonet-raw)</span> &rarr; <span style=\"color:#73bf69; font-weight:600;\">Spark Structured Streaming (60s Trigger)</span> &rarr; <span style=\"color:#00b5d8; font-weight:600;\">HDFS Parquet &amp; TimescaleDB</span></div>\n  </div>\n  <div style=\"display: flex; gap: 10px; align-items: center;\">\n    <span style=\"border: 1px solid #73bf69; color: #73bf69; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">&#9679; WATERMARK: 30 DAYS</span>\n    <span style=\"border: 1px solid #00b5d8; color: #00b5d8; padding: 5px 12px; border-radius: 14px; font-size: 12px; font-weight: 600;\">IDEMPOTENT UPSERT (0% DUP)</span>\n  </div>\n</div>",
+        "mode": "html"
+      },
+      "title": "",
+      "transparent": true,
+      "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#5794F2",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 3
+      },
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(input_rows), 0) AS kafka_ingested FROM eonet_streaming_metrics;",
+          "refId": "A"
+        }
+      ],
+      "title": "Kafka Messages Ingested",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#73BF69",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 3
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(processed_rows), 0) AS spark_processed FROM eonet_streaming_metrics;",
+          "refId": "A"
+        }
+      ],
+      "title": "Spark Rows Processed",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#00B5D8",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 3
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(DISTINCT event_id) AS unique_events FROM eonet_events_stream;",
+          "refId": "A"
+        }
+      ],
+      "title": "Unique Events Persisted",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 3
+      },
+      "id": 11,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT (COUNT(*) - COUNT(DISTINCT event_id)) AS duplicate_events FROM eonet_events_stream;",
+          "refId": "A"
+        }
+      ],
+      "title": "Duplicate Events Leaked (Integrity)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 30
+              },
+              {
+                "color": "red",
+                "value": 55
+              }
+            ]
+          },
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 3
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT ROUND(AVG(batch_duration_sec)::numeric, 2) AS avg_batch_s FROM eonet_streaming_metrics WHERE input_rows > 0;",
+          "refId": "A"
+        }
+      ],
+      "title": "Avg Micro-Batch Duration (SLA < 60s)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#FF780A",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 3
+      },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT GREATEST(0, COALESCE(SUM(processed_rows), 0) - (SELECT COUNT(DISTINCT event_id) FROM eonet_events_stream)) AS upserts_merged FROM eonet_streaming_metrics;",
+          "refId": "A"
+        }
+      ],
+      "title": "Revision Updates Merged (Upserts)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 18,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "always",
+            "spanNulls": true
+          },
+          "unit": "ops"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Kafka Input Rate (rows/s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794F2",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Spark Processed Throughput (rows/s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#73BF69",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT recorded_at_utc AS time, ROUND(input_rows_per_sec::numeric, 2) AS \"Kafka Input Rate (rows/s)\", ROUND(processed_rows_per_sec::numeric, 2) AS \"Spark Processed Throughput (rows/s)\" FROM eonet_streaming_metrics WHERE $__timeFilter(recorded_at_utc) AND input_rows > 0 ORDER BY recorded_at_utc ASC;",
+          "refId": "A"
+        }
+      ],
+      "title": "Kafka Ingested vs. Spark Processed Throughput (rows/s)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 18,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "always",
+            "spanNulls": true
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Batch Duration (s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#FF780A",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trigger SLA Budget (60s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#F2495C",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "never"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT recorded_at_utc AS time, ROUND(batch_duration_sec::numeric, 2) AS \"Batch Duration (s)\", trigger_interval_sec AS \"Trigger SLA Budget (60s)\" FROM eonet_streaming_metrics WHERE $__timeFilter(recorded_at_utc) AND input_rows > 0 ORDER BY recorded_at_utc ASC;",
+          "refId": "A"
+        }
+      ],
+      "title": "Spark Micro-Batch Execution Latency (s) vs. 60s Trigger SLA",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "Date (UTC)",
+            "axisPlacement": "auto",
+            "fillOpacity": 90,
+            "lineWidth": 0
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "1. Kafka Messages Ingested"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#5794F2",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "2. Spark Micro-Batch Rows Processed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#73BF69",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "3. Unique Events in TimescaleDB"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00B5D8",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4. Duplicate Primary Keys Stored"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#F2495C",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 15
+      },
+      "id": 12,
+      "options": {
+        "barRadius": 0.06,
+        "barWidth": 0.85,
+        "groupWidth": 0.75,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "always",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        },
+        "xField": "Date"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH stream_daily AS (\n    SELECT\n        date_trunc('day', recorded_at_utc) AS day_ts,\n        COALESCE(SUM(input_rows), 0) AS kafka_ingested,\n        COALESCE(SUM(processed_rows), 0) AS spark_processed\n    FROM eonet_streaming_metrics\n    GROUP BY 1\n),\ndb_daily AS (\n    SELECT\n        date_trunc('day', ingested_at_utc) AS day_ts,\n        COUNT(DISTINCT event_id) AS unique_events,\n        (COUNT(*) - COUNT(DISTINCT event_id)) AS duplicate_keys\n    FROM eonet_events_stream\n    WHERE ingested_at_utc >= (SELECT COALESCE(MIN(date_trunc('day', recorded_at_utc)), NOW() - INTERVAL '7 days') FROM eonet_streaming_metrics)\n    GROUP BY 1\n)\nSELECT\n    TO_CHAR(COALESCE(s.day_ts, d.day_ts), 'YYYY-MM-DD') AS \"Date\",\n    COALESCE(s.kafka_ingested, 0) AS \"1. Kafka Messages Ingested\",\n    COALESCE(s.spark_processed, 0) AS \"2. Spark Micro-Batch Rows Processed\",\n    COALESCE(d.unique_events, 0) AS \"3. Unique Events in TimescaleDB\",\n    COALESCE(d.duplicate_keys, 0) AS \"4. Duplicate Primary Keys Stored\"\nFROM stream_daily s\nFULL OUTER JOIN db_daily d ON s.day_ts = d.day_ts\nORDER BY 1 ASC;",
+          "refId": "A"
+        }
+      ],
+      "title": "End-to-End Reconciliation & Deduplication Check",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#EAB839",
+            "mode": "fixed"
+          },
+          "custom": {
+            "fillOpacity": 90,
+            "lineWidth": 0
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 8,
+        "y": 15
+      },
+      "id": 8,
+      "options": {
+        "barRadius": 0.05,
+        "barWidth": 0.85,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "orientation": "horizontal",
+        "showValue": "always",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(source_id, ''), 'NASA_EONET') AS \"Agency\", COUNT(DISTINCT event_id) AS \"Events\" FROM eonet_events_stream GROUP BY 1 ORDER BY 2 DESC LIMIT 10;",
+          "refId": "A"
+        }
+      ],
+      "title": "Ingested Stream Volume by NASA EONET Agency Source",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ag5ljhsr3kzk0b"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Event Type"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "CHAMPION DEPLOYED": {
+                        "color": "yellow",
+                        "text": "CHAMPION DEPLOYED"
+                      }
+                    },
+                    "type": "value"
+                  },
+                  {
+                    "options": {
+                      "stream_start": {
+                        "color": "green",
+                        "text": "stream_start"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 9,
+        "x": 15,
+        "y": 15
+      },
+      "id": 9,
+      "options": {
+        "cellHeight": "sm",
+        "enablePagination": true,
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Timestamp (UTC)"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ag5ljhsr3kzk0b"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT event_ts AS \"Timestamp (UTC)\", component AS \"Component\", event_type AS \"Event Type\", COALESCE(details->>'model_version', 'v3_xgboost') AS \"Model\", details::text AS \"Metadata / Audit Details\" FROM eonet_lifecycle_events ORDER BY event_ts DESC LIMIT 50;",
+          "refId": "A"
+        }
+      ],
+      "title": "Restarts, Deployments & MLOps Lifecycle Audit Log",
+      "type": "table"
+    }
+  ]
+}
