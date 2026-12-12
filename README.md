@@ -6,11 +6,13 @@
 [![TimescaleDB](https://img.shields.io/badge/TimescaleDB-PostgreSQL%2016-FDB515?logo=postgresql&logoColor=black)](https://www.timescale.com/)
 [![Grafana](https://img.shields.io/badge/Grafana-OSS%20Dashboards-F46800?logo=grafana&logoColor=white)](https://grafana.com/)
 
-End-to-end ***Big Data Lakehouse Architecture** that ingests live global natural hazard events from **NASA EONET v3**, enriches them with meteorological analysis variables from **NASA POWER**, persists multi-zone Parquet datasets in **HDFS**, trains distributed survival-duration and severity models on **Spark on YARN** (**Spark MLlib GBT** vs. **SparkXGBoost**), and serves real-time predictions into **TimescaleDB** and **Grafana OSS**.
+End-to-end **Big Data Lakehouse Architecture** that ingests live global natural hazard events from **NASA EONET v3**, enriches them with meteorological analysis variables from **NASA POWER**, persists multi-zone Parquet datasets in **HDFS**, trains distributed survival-duration and severity models on **Spark on YARN** (**Spark MLlib GBT** vs. **SparkXGBoost**), and serves real-time predictions into **TimescaleDB** and **Grafana OSS**.
 
 ---
 
 ## 1. Architecture & Two-Speed Data Flow
+
+![NASA EONET & NASA POWER Lakehouse Architecture](docs/architecture.png)
 
 ```text
 [NASA EONET v3 API] + [NASA POWER API]
@@ -22,9 +24,9 @@ End-to-end ***Big Data Lakehouse Architecture** that ingests live global natural
           ▼ (Speed Path 1: eonet-ingest-raw)                          ▼ (Speed Path 2: eonet-stream)
   [Spark Structured Streaming]                                [Spark Structured Streaming]
    • 5-min micro-batch trigger                                 • Event-time watermark (15 min)
-   • HDFS Checkpoint: /checkpoints/raw_eonet                   • dropDuplicates(event_id, event_time_utc)
+   • HDFS Checkpoint: /checkpoints/raw_eonet                   • HDFS Checkpoint: /checkpoints/scoring
           │                                                    • Loads Champion & Shadow models from HDFS
-          ▼                                                    • foreachBatch idempotent upsert (ON CONFLICT)
+          ▼                                                    • Atomic cross-day DELETE+INSERT (foreachBatch)
   [HDFS Raw Zone (Bronze)]                                            │
    /datalake/raw/eonet/ingestion_date=YYYY-MM-DD/                     ▼
           │                                                   [TimescaleDB (worker:5432 / eonet_db)]
@@ -69,23 +71,30 @@ End-to-end ***Big Data Lakehouse Architecture** that ingests live global natural
 
 ```text
 Bigdata-NASA-Eonet-Pipeline/
+├── batch/
+│   ├── clean_compact.py             # Daily deduplication & small-file Parquet compaction (Silver)
+│   └── build_features.py            # Feature engineering for ML training & scoring (Gold)
 ├── configs/
 │   ├── dashboards/                  # Provisioned Grafana OSS JSON definitions (01 to 04)
-│   ├── prometheus/                  # prometheus.yml scrape targets (master & worker)
-│   └── systemd/                     # systemd unit files (producer, ingest, stream)
-├── scripts/
-│   ├── producer/
-│   │   ├── eonet_producer.py        # Live NASA EONET v3 + NASA POWER Kafka producer
-│   │   └── backfill_history.py      # 5-year historical archive loader (< 2026-11-27)
-│   ├── streaming/
-│   │   ├── eonet_ingest_raw.py      # Kafka -> HDFS Raw Parquet sink (5m trigger)
-│   │   └── eonet_stream.py          # Watermarked streaming inference + TimescaleDB upsert
-│   ├── batch/
-│   │   ├── compact_silver.py        # Daily deduplication & small-file Parquet compaction
-│   │   ├── build_gold_features.py   # Feature engineering for ML training & scoring
-│   │   └── train_models.py          # Distributed YARN training (v1, v2 GBT, v3 XGBoost)
-│   └── db/
-│       └── init_timescaledb.sql     # Hypertables, unique indexes, registry & audit tables
+│   └── prometheus/                  # prometheus.yml scrape targets (master & worker)
+├── docs/
+│   └── architecture.png             # End-to-end Lakehouse architecture diagram
+├── ml/
+│   ├── train_and_benchmark.py       # Distributed YARN training (v1, v2 GBT, v3 XGBoost)
+│   ├── scaling_benchmark.py         # YARN 1 vs. 2 vs. 4 executor scaling benchmark
+│   ├── backfill_error_history.py    # Ground-truth duration & error backfill job
+│   └── promote_model.py             # Champion / Shadow model registry promotion CLI
+├── producer/
+│   ├── nasa_client.py               # NASA EONET v3 + NASA POWER API client
+│   ├── kafka_producer.py            # Live Kafka event producer
+│   └── back_fill_history.py         # 5-year historical archive loader (< 2026-11-27)
+├── sql/
+│   ├── init_timescaledb.sql         # Hypertables, unique indexes, registry & audit tables
+│   └── cleanup_duplicate_events.sql # Cross-chunk event_id deduplication maintenance script
+├── streaming/
+│   ├── ingest_raw.py                # Kafka -> HDFS Raw Parquet sink (5m trigger)
+│   └── eonet_stream.py              # Watermarked streaming inference + TimescaleDB upsert
+├── systemd/                         # systemd service & wrapper scripts (producer, ingest, stream)
 ├── .env.example                     # Environment variable template (never commit .env)
 └── README.md                        # Complete architecture guide & operational runbook
 ```
@@ -97,7 +106,7 @@ Bigdata-NASA-Eonet-Pipeline/
 ### Step 0: Prerequisites & Environment Variables (No Secrets in Git)
 Verify `/etc/hosts` resolves `master` and `worker` on both VMs and configure `.env` locally on `master`:
 ```bash
-cat << 'EOF' > ~/Bigdata-NASA-Eonet-Pipeline/.env
+cat << 'ENVEOF' > ~/Bigdata-NASA-Eonet-Pipeline/.env
 NASA_API_KEY="YOUR_NASA_API_KEY"
 KAFKA_BOOTSTRAP_SERVERS="master:9092"
 KAFKA_TOPIC="nasa-eonet-raw"
@@ -107,8 +116,8 @@ PG_PORT="5432"
 PG_DB="eonet_db"
 PG_USER="eonet_user"
 PG_PASSWORD="eonet_pass"
-GRAFANA_PASS="1265"
-EOF
+GRAFANA_PASS="YOUR_GRAFANA_ADMIN_PASSWORD"
+ENVEOF
 chmod 600 ~/Bigdata-NASA-Eonet-Pipeline/.env
 ```
 
@@ -128,7 +137,9 @@ sudo systemctl start kafka
 sudo systemctl status kafka --no-pager
 
 # Verify topic partitions (4), replication factor (1), and retention (7 days = 604800000 ms)
-/opt/kafka/bin/kafka-topics.sh --describe   --topic nasa-eonet-raw   --bootstrap-server master:9092
+/opt/kafka/bin/kafka-topics.sh --describe \
+  --topic nasa-eonet-raw \
+  --bootstrap-server master:9092
 ```
 
 ### Step 3: Verify TimescaleDB Hypertables & Observability Stack (on `worker`)
@@ -165,13 +176,15 @@ cd ~/Bigdata-NASA-Eonet-Pipeline
 source venv/bin/activate
 
 # 1. Compact Raw Parquet into deduplicated Silver Parquet
-spark-submit --master yarn --deploy-mode client scripts/batch/compact_silver.py
+spark-submit --master yarn --deploy-mode client batch/clean_compact.py
 
 # 2. Build Gold ML feature matrices
-spark-submit --master yarn --deploy-mode client scripts/batch/build_gold_features.py
+spark-submit --master yarn --deploy-mode client batch/build_features.py
 
 # 3. Train & evaluate v1_baseline, v2_gbt (MLlib), and v3_xgboost (Champion) on YARN (2 executors)
-spark-submit --master yarn --deploy-mode client   --num-executors 2 --executor-cores 2 --executor-memory 2G   scripts/batch/train_models.py
+spark-submit --master yarn --deploy-mode client \
+  --num-executors 2 --executor-cores 2 --executor-memory 2G \
+  ml/train_and_benchmark.py
 ```
 
 ### Step 6: Access Web UIs & Grafana Dashboards
@@ -209,18 +222,21 @@ To prove **zero data loss** and **zero duplicate records** during a streaming ou
 
 ```bash
 # 1. Record baseline row count in TimescaleDB
-PGPASSWORD=eonet_pass psql -h worker -U eonet_user -d eonet_db -c   "SELECT COUNT(*) AS before_stop FROM eonet_events_stream;"
+PGPASSWORD=eonet_pass psql -h worker -U eonet_user -d eonet_db -c \
+  "SELECT COUNT(*) AS before_stop FROM eonet_events_stream;"
 
 # 2. Stop the Structured Streaming scoring service while the producer keeps running
 sudo systemctl stop eonet-stream.service
 sleep 45
 
-# 3. Verify producer kept publishing messages to Kafka while consumer was stopped
-/opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server master:9092   --describe --group spark-eonet-stream-group
+# 3. Verify Kafka partition high-water marks advance while consumer is stopped
+/opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server master:9092 \
+  --topic nasa-eonet-raw
 
 # 4. Restart eonet-stream.service — Spark recovers from hdfs:///checkpoints/scoring
 sudo systemctl start eonet-stream.service
 sleep 30
+hdfs dfs -ls /checkpoints/scoring/offsets/ | tail -n 5
 
 # 5. Verify catch-up and zero duplicate keys in TimescaleDB
 PGPASSWORD=eonet_pass psql -h worker -U eonet_user -d eonet_db -c "
