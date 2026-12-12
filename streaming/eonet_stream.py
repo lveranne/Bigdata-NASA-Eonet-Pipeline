@@ -149,8 +149,21 @@ def process_micro_batch(batch_df, batch_id):
 
     conn = get_db_conn()
     model_roles = get_model_roles(conn)
+    # Keep only the latest snapshot per event_id within the micro-batch
+    latest_by_event = {}
+    for r in rows:
+        prev = latest_by_event.get(r.event_id)
+        if prev is None or (r.event_ts, r.ingested_ts) >= (prev.event_ts, prev.ingested_ts):
+            latest_by_event[r.event_id] = r
+    deduped_rows = list(latest_by_event.values())
+
     with conn, conn.cursor() as cur:
-        for r in rows:
+        if deduped_rows:
+            cur.execute(
+                "DELETE FROM eonet_events_stream WHERE event_id = ANY(%s);",
+                ([r.event_id for r in deduped_rows],),
+            )
+        for r in deduped_rows:
             cur.execute(
                 """
                 INSERT INTO eonet_events_stream (
@@ -159,7 +172,10 @@ def process_micro_batch(batch_df, batch_id):
                     latitude, longitude, magnitude_value, magnitude_unit,
                     temp_2m_c, humidity_2m_pct, wind_10m_ms, precip_mm_day, data_split
                 ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (record_id, event_time_utc) DO UPDATE SET status = EXCLUDED.status, closed_time_utc = EXCLUDED.closed_time_utc
+                ON CONFLICT (record_id, event_time_utc) DO UPDATE SET
+                    status = EXCLUDED.status,
+                    closed_time_utc = EXCLUDED.closed_time_utc,
+                    ingested_at_utc = EXCLUDED.ingested_at_utc
                 """,
                 (
                     r.record_id, r.event_id, r.title, r.category_id, r.source_id, r.status,
