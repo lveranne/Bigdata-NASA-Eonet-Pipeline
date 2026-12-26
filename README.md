@@ -14,38 +14,6 @@ End-to-end **Big Data Lakehouse Architecture** that ingests live global natural 
 
 ![NASA EONET & NASA POWER Lakehouse Architecture](docs/Eonet_Architecture.png)
 
-```text
-[NASA EONET v3 API] + [NASA POWER API]
-          │
-          ▼  (systemd: eonet-producer.service | JSON keyed by event_id | UTC)
-  [Apache Kafka 4.0.0 KRaft]  ── topic: nasa-eonet-raw (4 partitions, RF=1, 7d retention)
-          │
-          ├───────────────────────────────────────────────────────────┐
-          ▼ (Speed Path 1: eonet-ingest-raw)                          ▼ (Speed Path 2: eonet-stream)
-  [Spark Structured Streaming]                                [Spark Structured Streaming]
-   • 5-min micro-batch trigger                                 • Event-time watermark (15 min)
-   • HDFS Checkpoint: /checkpoints/raw_eonet                   • HDFS Checkpoint: /checkpoints/scoring
-          │                                                    • Loads Champion & Shadow models from HDFS
-          ▼                                                    • Atomic cross-day DELETE+INSERT (foreachBatch)
-  [HDFS Raw Zone (Bronze)]                                            │
-   /datalake/raw/eonet/ingestion_date=YYYY-MM-DD/                     ▼
-          │                                                   [TimescaleDB (worker:5432 / eonet_db)]
-          ▼ (Daily Spark Batch Compaction)                     • eonet_events_stream (ground truth)
-  [HDFS Cleaned Zone (Silver)]                                 • eonet_predictions (initial forecasts)
-   /datalake/cleaned/eonet/                                    • eonet_prediction_history (rolling RMSE)
-          │                                                    • eonet_model_registry & lifecycle_events
-          ▼ (Feature Engineering Batch Job)                           │
-  [HDFS Curated Zone (Gold)]                                          ▼
-   /datalake/curated/eonet_features/                          [Grafana OSS (worker:3000)]
-          │                                                    • 01 Domain Hazards Map
-          ▼ (Distributed Training on YARN)                     • 02 Pipeline Health & Reconciliation
-  [Spark MLlib GBT & SparkXGBoost]                             • 03 Model Quality & Stream Evaluation
-   • CrossValidator (3 folds, parallelism=4)                   • 04 Cluster Resources (Prometheus)
-   • Saved to /models/eonet/{v1_baseline,v2_gbt,v3_xgboost}
-```
-
----
-
 ## 2. Cluster Topology & Pinned Software Versions
 
 ### 2.1 Pinned Software Stack
